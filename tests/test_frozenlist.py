@@ -2,6 +2,7 @@
 # mypy: disable-error-code="misc"
 
 import importlib
+import pickle
 import sys
 from collections.abc import MutableSequence
 from copy import copy, deepcopy
@@ -9,6 +10,14 @@ from copy import copy, deepcopy
 import pytest
 
 from frozenlist import FrozenList, PyFrozenList
+
+
+class _PySubList(PyFrozenList):
+    pass
+
+
+class _CSubList(FrozenList):
+    pass
 
 
 class FrozenListMixin:
@@ -55,6 +64,15 @@ class FrozenListMixin:
         _list = self.FrozenList()
         _list.freeze()
         assert _list.frozen
+
+    def test_freeze_is_idempotent(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        frozen_hash = hash(_list)
+        _list.freeze()
+        assert _list.frozen
+        assert list(_list) == [1, 2]
+        assert hash(_list) == frozen_hash
 
     def test_repr(self) -> None:
         _list = self.FrozenList([1])
@@ -251,6 +269,56 @@ class FrozenListMixin:
         _list.freeze()
         {_list: "hello"}
 
+    def test_reinit_frozen_rejected(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.__init__([3])
+        assert _list.frozen
+        assert list(_list) == [1, 2]
+
+    def test_reinit_unfrozen_rejected(self) -> None:
+        _list = self.FrozenList([1, 2])
+        with pytest.raises(RuntimeError):
+            _list.__init__([3])
+        assert not _list.frozen
+        assert list(_list) == [1, 2]
+
+    def test_setattr_frozen_blocked(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        for name in ("_frozen", "_items", "_hash", "_initialized"):
+            with pytest.raises(RuntimeError):
+                setattr(_list, name, None)
+        assert _list.frozen
+        assert list(_list) == [1, 2]
+
+    def test_setattr_unknown_attribute_blocked(self) -> None:
+        _list = self.FrozenList([1, 2])
+        with pytest.raises(AttributeError):
+            _list.bogus = 1
+        _list.freeze()
+        with pytest.raises(AttributeError):
+            _list.bogus = 1
+
+    def test_in_place_storage_mutation_blocked(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        with pytest.raises((AttributeError, RuntimeError)):
+            _list._items.append(3)
+        with pytest.raises((AttributeError, RuntimeError)):
+            _list._items = [3]
+        assert list(_list) == [1, 2]
+
+    def test_frozen_hash_is_cached_and_stable(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        first = hash(_list)
+        second = hash(_list)
+        third = hash(_list)
+        assert first == second == third == hash((1, 2))
+        assert {_list: "value"}[_list] == "value"
+
     def test_count(self) -> None:
         _list = self.FrozenList([1, 2])
         assert _list.count(1) == 1
@@ -414,6 +482,43 @@ class FrozenListMixin:
         assert len(copied[0]) == 3
         assert len(copied[1]) == 3  # Should see the change
         assert len(shared) == 2  # Original unchanged
+
+    def test_deepcopy_memo_branch_directly(self) -> None:
+        orig = self.FrozenList([1, 2])
+        memo = {id(orig): orig}
+        assert orig.__deepcopy__(memo) is orig
+
+    def test_pickle_unfrozen_roundtrip(self) -> None:
+        orig = self.FrozenList([1, 2, 3])
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+            restored = pickle.loads(pickle.dumps(orig, protocol))
+            assert not restored.frozen
+            assert list(restored) == [1, 2, 3]
+            restored.append(4)
+            assert list(restored) == [1, 2, 3, 4]
+
+    def test_pickle_frozen_roundtrip(self) -> None:
+        orig = self.FrozenList([1, 2, 3])
+        orig.freeze()
+        expected_hash = hash(orig)
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+            restored = pickle.loads(pickle.dumps(orig, protocol))
+            assert restored.frozen
+            assert list(restored) == [1, 2, 3]
+            assert hash(restored) == expected_hash
+            with pytest.raises(RuntimeError):
+                restored.append(4)
+
+    def test_pickle_subclass_roundtrip(self) -> None:
+        subclass = (
+            _PySubList if self.FrozenList is PyFrozenList else _CSubList
+        )
+        orig = subclass([1, 2])
+        orig.freeze()
+        restored = pickle.loads(pickle.dumps(orig))
+        assert type(restored) is subclass
+        assert restored.frozen
+        assert list(restored) == [1, 2]
 
 
 class TestFrozenList(FrozenListMixin):

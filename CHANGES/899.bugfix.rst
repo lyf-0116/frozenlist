@@ -1,0 +1,5 @@
+Made freezing a one-way operation. A frozen list can no longer be
+unfrozen or have its internal storage rebound through ``__init__`` or
+attribute assignment, and its hash is cached at freeze time and stays
+stable for the lifetime of the list.
+-- by :user:`lyf-0116`

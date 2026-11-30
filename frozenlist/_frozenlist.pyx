@@ -13,15 +13,30 @@ cdef class FrozenList:
     __class_getitem__ = classmethod(types.GenericAlias)
 
     cdef atomic[bint] _frozen
-    cdef list _items
+    cdef object _items
+    cdef object _hash
+    cdef bint _initialized
 
     def __init__(self, items=None):
+        if self._initialized:
+            raise RuntimeError("Cannot re-initialize FrozenList.")
         self._frozen.store(False)
         if items is not None:
             items = list(items)
         else:
             items = []
         self._items = items
+        self._hash = None
+        self._initialized = True
+
+    def __setattr__(self, name, value):
+        if name not in ("_frozen", "_items", "_hash", "_initialized"):
+            raise AttributeError(
+                "'{}' object has no attribute {!r}".format(
+                    type(self).__name__, name
+                )
+            )
+        raise RuntimeError("Cannot modify frozen list.")
 
     @property
     def frozen(self):
@@ -35,7 +50,9 @@ cdef class FrozenList:
         return len(self._items)
 
     def freeze(self):
-        self._frozen.store(True)
+        if not self._frozen.load():
+            self._items = tuple(self._items)
+            self._frozen.store(True)
 
     def __getitem__(self, index):
         return self._items[index]
@@ -55,7 +72,7 @@ cdef class FrozenList:
         return self._items.__iter__()
 
     def __reversed__(self):
-        return self._items.__reversed__()
+        return reversed(self._items)
 
     def __richcmp__(self, other, op):
         if op == 0:  # <
@@ -114,12 +131,15 @@ cdef class FrozenList:
         return self._items.count(item)
 
     def __repr__(self):
-        return '<FrozenList(frozen={}, {!r})>'.format(self._frozen.load(),
-                                                      self._items)
+        return '<FrozenList(frozen={}, {!r})>'.format(
+            self._frozen.load(), list(self._items)
+        )
 
     def __hash__(self):
         if self._frozen.load():
-            return hash(tuple(self._items))
+            if self._hash is None:
+                self._hash = hash(self._items)
+            return self._hash
         else:
             raise RuntimeError("Cannot hash unfrozen list.")
 
@@ -143,13 +163,31 @@ cdef class FrozenList:
         memo[obj_id] = new_list
 
         # Deep copy items
-        new_list._items[:] = [copy.deepcopy(item, memo) for item in self._items]
+        new_list._items = [
+            copy.deepcopy(item, memo) for item in self._items
+        ]
 
         # Preserve frozen state
         if self._frozen.load():
             new_list.freeze()
 
         return new_list
+
+    def __getstate__(self):
+        return {
+            "_frozen": self._frozen.load(),
+            "_items": self._items,
+            "_hash": self._hash,
+        }
+
+    def __reduce__(self):
+        return (type(self), (), self.__getstate__())
+
+    def __setstate__(self, state):
+        self._frozen.store(state["_frozen"])
+        self._items = state["_items"]
+        self._hash = state["_hash"]
+        self._initialized = True
 
 
 MutableSequence.register(FrozenList)
