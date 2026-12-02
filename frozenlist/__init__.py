@@ -28,6 +28,10 @@ class FrozenList(MutableSequence):
     def frozen(self):
         return self._frozen
 
+    def _check_frozen(self):
+        if self._frozen:
+            raise RuntimeError("Cannot modify frozen list.")
+
     def freeze(self):
         self._frozen = True
 
@@ -35,13 +39,11 @@ class FrozenList(MutableSequence):
         return self._items[index]
 
     def __setitem__(self, index, value):
-        if self._frozen:
-            raise RuntimeError("Cannot modify frozen list.")
+        self._check_frozen()
         self._items[index] = value
 
     def __delitem__(self, index):
-        if self._frozen:
-            raise RuntimeError("Cannot modify frozen list.")
+        self._check_frozen()
         del self._items[index]
 
     def __len__(self):
@@ -60,9 +62,32 @@ class FrozenList(MutableSequence):
         return list(self) <= other
 
     def insert(self, pos, item):
-        if self._frozen:
-            raise RuntimeError("Cannot modify frozen list.")
+        self._check_frozen()
         self._items.insert(pos, item)
+
+    def append(self, item):
+        self._check_frozen()
+        self._items.append(item)
+
+    def extend(self, items):
+        self._check_frozen()
+        self._items += list(items)
+
+    def pop(self, index=-1):
+        self._check_frozen()
+        return self._items.pop(index)
+
+    def remove(self, item):
+        self._check_frozen()
+        self._items.remove(item)
+
+    def clear(self):
+        self._check_frozen()
+        self._items.clear()
+
+    def reverse(self):
+        self._check_frozen()
+        self._items.reverse()
 
     def __repr__(self):
         return f"<FrozenList(frozen={self._frozen}, {self._items!r})>"

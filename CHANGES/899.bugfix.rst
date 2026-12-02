@@ -1,0 +1,12 @@
+Fixed the pure-Python ``FrozenList`` raising different errors than
+the Cython implementation for mutation calls on a frozen list.
+``clear()`` on an empty list, ``extend()`` with an empty iterable and
+``reverse()`` on a list of at most one item used to succeed silently,
+while ``pop()`` on an empty or out-of-range list raised
+``IndexError`` and ``remove()`` of a missing value raised
+``ValueError``. All of these methods now run the frozen check first,
+before consuming the iterable or evaluating the index or value
+lookup, and raise ``RuntimeError`` consistently with the compiled
+extension. A frozen ``extend()`` no longer drains part of a generator
+argument before failing.
+-- by :user:`lyf-0116`

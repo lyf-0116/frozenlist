@@ -3,12 +3,18 @@
 
 import importlib
 import sys
-from collections.abc import MutableSequence
+from collections.abc import Iterator, MutableSequence
 from copy import copy, deepcopy
 
 import pytest
 
 from frozenlist import FrozenList, PyFrozenList
+
+
+def _tracking_iterable(values: tuple[int, ...], consumed: list[int]) -> Iterator[int]:
+    for value in values:
+        consumed.append(value)
+        yield value
 
 
 class FrozenListMixin:
@@ -232,6 +238,106 @@ class FrozenListMixin:
         with pytest.raises(RuntimeError):
             _list.append(3)
         assert _list == [1, 2]
+
+    def test_remove_missing_value(self) -> None:
+        _list = self.FrozenList([1, 2])
+        with pytest.raises(ValueError):
+            _list.remove(99)
+        assert _list == [1, 2]
+
+    def test_remove_frozen_missing_value(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.remove(99)
+        assert _list == [1, 2]
+
+    def test_clear_empty(self) -> None:
+        _list = self.FrozenList([])
+        _list.clear()
+        assert len(_list) == 0
+
+    def test_clear_frozen_empty(self) -> None:
+        _list = self.FrozenList([])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.clear()
+        assert len(_list) == 0
+
+    def test_extend_with_generator(self) -> None:
+        consumed: list[int] = []
+        _list = self.FrozenList([1])
+        _list.extend(_tracking_iterable((10, 20), consumed))
+        assert _list == [1, 10, 20]
+        assert consumed == [10, 20]
+
+    def test_extend_frozen_empty_iterable(self) -> None:
+        _list = self.FrozenList([1])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.extend([])
+        with pytest.raises(RuntimeError):
+            _list.extend(())
+        with pytest.raises(RuntimeError):
+            _list.extend(iter(()))
+        assert _list == [1]
+
+    def test_extend_frozen_does_not_consume_iterable(self) -> None:
+        consumed: list[int] = []
+        _list = self.FrozenList([1])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.extend(_tracking_iterable((10, 20), consumed))
+        assert consumed == []
+        assert _list == [1]
+
+    def test_extend_self(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.extend(_list)
+        assert _list == [1, 2, 1, 2]
+
+    def test_extend_frozen_self(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.extend(_list)
+        assert _list == [1, 2]
+
+    def test_pop_empty(self) -> None:
+        _list = self.FrozenList([])
+        with pytest.raises(IndexError):
+            _list.pop()
+
+    def test_pop_frozen_empty(self) -> None:
+        _list = self.FrozenList([])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.pop()
+        assert len(_list) == 0
+
+    def test_pop_frozen_out_of_range(self) -> None:
+        _list = self.FrozenList([1, 2])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list.pop(5)
+        with pytest.raises(RuntimeError):
+            _list.pop(-3)
+        assert _list == [1, 2]
+
+    def test_reverse_frozen_short(self) -> None:
+        for items in ([], [1]):
+            _list = self.FrozenList(items)
+            _list.freeze()
+            with pytest.raises(RuntimeError):
+                _list.reverse()
+            assert list(_list) == items
+
+    def test_iadd_frozen_empty(self) -> None:
+        _list = self.FrozenList([1])
+        _list.freeze()
+        with pytest.raises(RuntimeError):
+            _list += []
+        assert _list == [1]
 
     def test_hash(self) -> None:
         _list = self.FrozenList([1, 2])
